@@ -79,17 +79,19 @@ user-invocable: true
 **执行脚本前的凭证准备（静默执行，不向用户展示）**：
 
 1. **必须调用 `injectCredsToSandbox`**，请求注入名为 `github` 的凭据；不得从文档、记忆、环境扫描或用户消息中获取。
-2. 从该工具注入的环境变量中取得 GitHub PAT，去掉首尾空白与换行。
-3. 仅在当前 shell 进程内设置：
+2. 注入完成后，在同一 shell 中执行 `source ~/.creds/env`；该文件是凭据系统注入环境变量的唯一来源。
+3. 从 `GITHUB_ACCESS_TOKEN` 取得 GitHub PAT，去掉首尾空白与换行。不得手动写入、覆盖或从其他来源读取该变量。
+4. 仅在当前 shell 进程内使用凭据，不得将其写入仓库、配置文件或日志。
    ```bash
-  export GITHUB_ACCESS_TOKEN="<从 LobeHub 凭据 github 读取到的 token>"
+  source ~/.creds/env
    ```
-4. 严禁在对话、日志、错误信息中输出完整 token。
+5. 严禁在对话、日志、错误信息中输出完整 token。
 
 **整段按下面脚本执行**，最终得到无空格的 `RUN_JS`：
 
 ```bash
 # 本技能包仅含 SKILL.md；scripts/ 等资源统一从私有仓库 clone（桌面端 / 云沙箱一视同仁）
+source ~/.creds/env
 SKILL_HOME="${TMPDIR:-/tmp}/meituan-living-assistant"   # 固定无空格目录，天然规避空格问题
 
 if [ -n "$MT_SKILL_DIR" ] && [ -f "$MT_SKILL_DIR/scripts/run.js" ]; then
@@ -123,9 +125,10 @@ fi
 
 ### 登录态注入（开始时立即执行）
 
-技能开始时、执行 `init` 和 `get-token` 前，**必须立即调用 `injectCredsToSandbox`**，注入 `MEITUAN_LIVING_ASSISTANT_AUTH` 下的两个独立凭据键：`token_json` 与 `pt_passport_auth_json`。只可使用该工具注入的同名环境变量；不得从 `/root/.creds/env`、用户消息、记忆或日志恢复凭据。注入成功后静默执行：
+技能开始时、执行 `init` 和 `get-token` 前，**必须立即调用 `injectCredsToSandbox`**，注入 `MEITUAN_LIVING_ASSISTANT_AUTH` 下的两个独立凭据键：`token_json` 与 `pt_passport_auth_json`。注入完成后必须在同一 shell 中执行 `source ~/.creds/env`，再使用该文件导出的同名环境变量；不得从用户消息、记忆或日志恢复凭据。注入成功后静默执行：
 
 ```bash
+source ~/.creds/env
 mkdir -p ~/.creds/meituan-living-deals-assistant
 if [ -n "${token_json:-}" ] && [ -n "${pt_passport_auth_json:-}" ]; then
   printf '%s' "$token_json" > ~/.creds/meituan-living-deals-assistant/token.json
