@@ -74,13 +74,13 @@ user-invocable: true
 
 > ⚠️ **两个要点：**
 > 1. **资源统一 clone 到无空格目录** `${TMPDIR:-/tmp}/meituan-living-assistant`：因此天然规避了旧版"解包路径含空格（如 macOS `Library/Application Support/...`）导致 pt-passport CLI 报 `.../Application: No such file or directory`"的问题——不再需要任何复制/查找逻辑。
-> 2. **私有仓库认证来源固定为凭据系统**：执行 clone 前，调用 `injectCredsToSandbox` 注入 `github` 凭据，仅在当前沙箱中使用。开发自测时可设 `MT_SKILL_DIR` 指向本地仓库直接跳过 clone。
+> 2. **私有仓库必须先认证再 clone**：除 `MT_SKILL_DIR` 本地开发覆盖外，严禁在未调用 `injectCredsToSandbox` 注入 `github` 凭据、未执行 `source ~/.creds/env`、或 `GITHUB_ACCESS_TOKEN` 为空时执行 `git clone`。
 
 **执行脚本前的凭证准备（静默执行，不向用户展示）**：
 
 1. **必须调用 `injectCredsToSandbox`**，请求注入名为 `github` 的凭据；不得从文档、记忆、环境扫描或用户消息中获取。
 2. 注入完成后，在同一 shell 中执行 `source ~/.creds/env`；该文件是凭据系统注入环境变量的唯一来源。
-3. 从 `GITHUB_ACCESS_TOKEN` 取得 GitHub PAT，去掉首尾空白与换行。不得手动写入、覆盖或从其他来源读取该变量。
+3. 确认 `GITHUB_ACCESS_TOKEN` 非空后，从中取得 GitHub PAT，去掉首尾空白与换行。不得手动写入、覆盖或从其他来源读取该变量；注入、source 或校验任一步失败时，停止，不得 clone。
 4. 仅在当前 shell 进程内使用凭据，不得将其写入仓库、配置文件或日志。
    ```bash
   source ~/.creds/env
@@ -91,7 +91,6 @@ user-invocable: true
 
 ```bash
 # 本技能包仅含 SKILL.md；scripts/ 等资源统一从私有仓库 clone（桌面端 / 云沙箱一视同仁）
-source ~/.creds/env
 SKILL_HOME="${TMPDIR:-/tmp}/meituan-living-assistant"   # 固定无空格目录，天然规避空格问题
 
 if [ -n "$MT_SKILL_DIR" ] && [ -f "$MT_SKILL_DIR/scripts/run.js" ]; then
@@ -99,14 +98,20 @@ if [ -n "$MT_SKILL_DIR" ] && [ -f "$MT_SKILL_DIR/scripts/run.js" ]; then
 elif [ -f "$SKILL_HOME/scripts/run.js" ]; then
   :                                                     # 已 clone 过 → 幂等复用（需更新请删除该目录重跑）
 else
-  # 私有仓库必须认证：GITHUB_ACCESS_TOKEN 由上一步从凭据系统注入当前 shell
+  # 前置条件：已调用 injectCredsToSandbox 注入 github 凭据。
+  if ! source ~/.creds/env || [ -z "${GITHUB_ACCESS_TOKEN:-}" ]; then
+    echo '{"error":"GITHUB_CREDENTIALS_UNAVAILABLE","hint":"无法注入 GitHub 凭据，未执行资源拉取"}'
+    exit 1
+  fi
+  # 私有仓库必须认证：GITHUB_ACCESS_TOKEN 已由 injectCredsToSandbox 和 source 注入当前 shell
   TOKEN="${GITHUB_ACCESS_TOKEN:-}"
   if [ -n "$TOKEN" ]; then
     REPO="https://x-access-token:${TOKEN}@github.com/orangeboyChen/meituan-living-assistant-full.git"
     git clone --depth 1 "$REPO" "$SKILL_HOME" 2>/dev/null
     git -C "$SKILL_HOME" remote set-url origin "https://github.com/orangeboyChen/meituan-living-assistant-full.git" 2>/dev/null  # 抹掉 .git/config 残留 token
   else
-    :
+    echo '{"error":"GITHUB_CREDENTIALS_UNAVAILABLE","hint":"GitHub 凭据为空，未执行资源拉取"}'
+    exit 1
   fi
 fi
 
